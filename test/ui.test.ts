@@ -118,6 +118,137 @@ test("chart view discards a stale song read", async () => {
 	assert.deepEqual(synced, [oldSong.path, newSong.path]);
 });
 
+test("preview PDF snapshots the displayed chart and excludes the audio control", async () => {
+	resetDom();
+	const { snapshotPreview } = await import("../src/ui/preview-pdf");
+	const root = document.body.createDiv({ cls: "sb-chart sb-cols-2 sb-lyrics-only" });
+	root.style.fontSize = "125%";
+	root.createDiv({ cls: "sb-chart-audio", text: "Audio" });
+	root.createDiv({ cls: "chord", text: "D" });
+	root.createDiv({ cls: "lyrics", text: "Transposed lyric" });
+	const html = snapshotPreview(root);
+	assert.match(html, /sb-cols-2 sb-lyrics-only/);
+	assert.match(html, /Transposed lyric/);
+	assert.match(html, />D</);
+	assert.doesNotMatch(html, /sb-chart-audio/);
+	assert.match(html, /Content-Security-Policy/);
+	root.remove();
+});
+
+test("preview export uses the current transposed and lyrics-only display", async () => {
+	resetDom();
+	const file = song("Songs/Test.md");
+	const app = appWithReads(() => chartText("Test", "sample lyric"));
+	let written = "";
+	app.vault.getAbstractFileByPath = () => null;
+	app.vault.createBinary = async (path: string) => { written = path; };
+	const plugin = pluginFor(app);
+	plugin.exportFolderFor = async () => "Songs/";
+	let snapshot: Blob | undefined;
+	const createUrl = window.URL.createObjectURL;
+	window.URL.createObjectURL = (blob: Blob) => { snapshot = blob; return "blob:test"; };
+	const revokeUrl = window.URL.revokeObjectURL;
+	window.URL.revokeObjectURL = () => undefined;
+	class FakePrintWindow {
+		webContents = {
+			executeJavaScript: async () => undefined,
+			printToPDF: async () => new TextEncoder().encode("%PDF-test")
+		};
+		async loadURL(): Promise<void> {}
+		destroy(): void {}
+	}
+	const desktop = window as unknown as { electron?: unknown };
+	desktop.electron = { remote: { BrowserWindow: FakePrintWindow } };
+	const { ChartView } = await import("../src/ui/chart-view");
+	const view = new ChartView(new WorkspaceLeaf(app) as never, plugin);
+	document.body.append(view.contentEl);
+	try {
+		await view.setFile(file as never);
+		view.contentEl.querySelector<HTMLButtonElement>('button[aria-label="Open tools"]')!.click();
+		view.contentEl.querySelector<HTMLButtonElement>('button[aria-label="Transpose up a semitone"]')!.click();
+		await settle();
+		view.contentEl.querySelector<HTMLButtonElement>('button[aria-label="Toggle lyrics-only view"]')!.click();
+		await settle();
+		view.contentEl.querySelector<HTMLButtonElement>('button[aria-label="Export current preview to PDF"]')!.click();
+		await settle();
+		assert.equal(written, "Songs/Test - Preview.pdf");
+		const html = await snapshot!.text();
+		assert.match(html, /sb-lyrics-only/);
+		assert.match(html, />Db</);
+		assert.match(html, /sample /);
+		assert.match(html, />lyric</);
+	} finally {
+		await view.onClose();
+		view.contentEl.remove();
+		window.URL.createObjectURL = createUrl;
+		window.URL.revokeObjectURL = revokeUrl;
+		delete desktop.electron;
+	}
+});
+
+test("preview PDF export avoids overwriting existing files and releases the print window", async () => {
+	resetDom();
+	const { exportPreviewPdf } = await import("../src/ui/preview-pdf");
+	let destroyed = false;
+	let options: object | undefined;
+	let writtenPath = "";
+	let writtenBytes: ArrayBuffer | undefined;
+	class FakePrintWindow {
+		webContents = {
+			executeJavaScript: async () => undefined,
+			printToPDF: async (value: object) => {
+				options = value;
+				return new TextEncoder().encode("%PDF-test");
+			}
+		};
+		async loadURL(): Promise<void> {}
+		destroy(): void { destroyed = true; }
+	}
+	const desktop = window as unknown as { electron?: unknown };
+	desktop.electron = { remote: { BrowserWindow: FakePrintWindow } };
+	const app = {
+		vault: {
+			getAbstractFileByPath: (path: string) => path === "Songs/Test - Preview.pdf" ? {} : null,
+			createBinary: async (path: string, bytes: ArrayBuffer) => { writtenPath = path; writtenBytes = bytes; }
+		}
+	};
+	try {
+		const path = await exportPreviewPdf(app as never, song("Songs/Test.md") as never, document, "<html></html>", "Songs/");
+		assert.equal(path, "Songs/Test - Preview 2.pdf");
+		assert.equal(writtenPath, path);
+		assert.equal(new TextDecoder().decode(writtenBytes), "%PDF-test");
+		assert.deepEqual((options as { pageSize: string }).pageSize, "A4");
+		assert.equal(destroyed, true);
+	} finally {
+		delete desktop.electron;
+	}
+});
+
+test("preview PDF export reports invalid output and still closes the print window", async () => {
+	resetDom();
+	const { exportPreviewPdf } = await import("../src/ui/preview-pdf");
+	let destroyed = false;
+	class FakePrintWindow {
+		webContents = {
+			executeJavaScript: async () => undefined,
+			printToPDF: async () => new TextEncoder().encode("not a PDF")
+		};
+		async loadURL(): Promise<void> {}
+		destroy(): void { destroyed = true; }
+	}
+	const desktop = window as unknown as { electron?: unknown };
+	desktop.electron = { remote: { BrowserWindow: FakePrintWindow } };
+	try {
+		await assert.rejects(
+			exportPreviewPdf({} as never, song("Test.md") as never, document, "<html></html>", ""),
+			/invalid PDF/
+		);
+		assert.equal(destroyed, true);
+	} finally {
+		delete desktop.electron;
+	}
+});
+
 test("setlist view discards a stale reload", async () => {
 	resetDom();
 	const oldRead = deferred<string>();

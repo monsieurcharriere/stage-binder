@@ -45,6 +45,8 @@ export class Notice {
 
 export class App {}
 
+export const Platform = { isDesktop: true };
+
 export class Modal {
 	contentEl = document.createElement("div");
 

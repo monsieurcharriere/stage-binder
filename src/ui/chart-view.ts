@@ -2,7 +2,7 @@
 // .chordpro (or .md) file with transpose controls, Nashville toggle, capo
 // shapes, diagram strip (v0.1), zoom, two columns, autoscroll (v0.2), and the
 // form/roadmap toggle plus performance mode entry (v0.3).
-import { ItemView, Notice, TFile, WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, Platform, TFile, WorkspaceLeaf } from "obsidian";
 import type StageBinderPlugin from "../main";
 import {
 	detectAudio,
@@ -28,6 +28,7 @@ import {
 } from "./render-song";
 import { buildServiceContext, listSetlistFiles, ServiceContext, ServiceEntry } from "./service-context";
 import { StageChrome } from "./stage-chrome";
+import { exportPreviewPdf, snapshotPreview } from "./preview-pdf";
 
 export const CHART_VIEW_TYPE = "stage-binder-chart";
 
@@ -337,7 +338,33 @@ export class ChartView extends ItemView {
 
 		const view = row("View");
 		button(view, "Performance", "Enter performance mode", () => void this.plugin.enterPerformanceMode());
+		if (Platform.isDesktop) {
+			const exportButton = button(view, "Export PDF", "Export current preview to PDF", () => {
+				void this.exportPdf(exportButton);
+			});
+		}
 		this.syncScrollUi();
+	}
+
+	private async exportPdf(button: HTMLButtonElement): Promise<void> {
+		const file = this.file;
+		const chart = this.contentEl.querySelector<HTMLElement>(".sb-preview-main > .sb-chart");
+		if (!file || !chart) {
+			new Notice("The chart is not ready to export.");
+			return;
+		}
+		button.disabled = true;
+		try {
+			const html = snapshotPreview(chart);
+			const folder = await this.plugin.exportFolderFor(file);
+			const path = await exportPreviewPdf(this.app, file, chart.ownerDocument, html, folder);
+			new Notice(`Preview exported to ${path}`);
+		} catch (error) {
+			console.error("Stage Binder: preview PDF export failed", error);
+			new Notice(`Could not export preview to PDF: ${error instanceof Error ? error.message : String(error)}`);
+		} finally {
+			button.disabled = false;
+		}
 	}
 
 	private async attachService(service: TFile): Promise<void> {
