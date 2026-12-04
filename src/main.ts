@@ -832,7 +832,7 @@ export default class StageBinderPlugin extends Plugin {
 	 * Folder prefix ("path/" or "") plugin exports write into: the configured
 	 * export folder (created on demand), or next to the source note (v0.6.0).
 	 */
-	private async exportFolderFor(file?: TFile): Promise<string> {
+	async exportFolderFor(file?: TFile): Promise<string> {
 		const configured = (this.settings.exportFolder || "").trim().replace(/^\/+|\/+$/g, "");
 		if (!configured) {
 			return file?.parent && file.parent.path !== "/" ? file.parent.path + "/" : "";

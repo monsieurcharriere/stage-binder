@@ -82,6 +82,8 @@ Open the **Tools** panel from the `...` button above the chart. This is where th
 
 Tap any chord symbol in the rendered chart to open the **fingering dock**, which shows every voicing for that chord with an **Insert** button for each.
 
+On desktop, choose **Tools → Export PDF** to save the current preview as an A4 PDF, including its transposition, form, columns, text size, lyrics-only mode, and visible diagrams. The PDF uses black text for printing and omits the reference-audio control. It is saved in the configured export folder, or next to the song when no folder is configured; existing PDFs are not overwritten. This export is not available on mobile.
+
 ---
 
 ## 5. Arrange it with Form
